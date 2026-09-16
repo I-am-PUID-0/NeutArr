@@ -376,6 +376,14 @@ const SettingsForms = {
                     </div>
                     <p class="setting-help">Select one or more release date types. A movie is eligible once any selected release date has passed.</p>
                 </div>
+                <div class="setting-item">
+                    <label for="radarr_respect_minimum_availability"><span class="info-icon" title="Skip movies that Radarr reports as not yet available under their own Minimum Availability setting (Announced / In Cinemas / Released) and the Radarr availability delay"><i class="fas fa-info-circle"></i></span>&nbsp;&nbsp;&nbsp;Respect Minimum Availability:</label>
+                    <label class="toggle-switch" style="width:40px; height:20px; display:inline-block; position:relative;">
+                        <input type="checkbox" id="radarr_respect_minimum_availability" ${settings.respect_minimum_availability !== false ? 'checked' : ''}>
+                        <span class="toggle-slider" style="position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background-color:#3d4353; border-radius:20px; transition:0.4s;"></span>
+                    </label>
+                    <p class="setting-help">Do not search for movies until Radarr itself marks them available (uses each movie's Minimum Availability)</p>
+                </div>
             </div>
         `;
         
@@ -1341,6 +1349,7 @@ const SettingsForms = {
                 settings.hourly_cap = getInputValue('#radarr_hourly_cap', 20);
                 settings.monitored_only = getInputValue('#radarr_monitored_only', true);
                 settings.skip_future_releases = getInputValue('#radarr_skip_future_releases', true);
+                settings.respect_minimum_availability = getInputValue('#radarr_respect_minimum_availability', true);
 
                 const selectedReleaseTypes = Array.from(
                     container.querySelectorAll('input[name="radarr_release_types"]:checked')

@@ -80,6 +80,18 @@ def movie_has_selected_release_date(
     return False
 
 
+def movie_is_available_in_radarr(movie: Dict[str, Any]) -> bool:
+    """Return False only when Radarr itself reports the movie as not yet available.
+
+    Radarr exposes ``isAvailable`` on every movie, computed from that movie's own
+    minimum-availability setting (announced / in cinemas / released) plus the global
+    availability delay. Searching a movie Radarr considers unavailable only finds
+    fakes and mislabelled releases, so honour the per-movie preference. Movies that
+    do not carry the field (older Radarr builds) are treated as available.
+    """
+    return movie.get("isAvailable") is not False
+
+
 def process_missing_movies(
     app_settings: Dict[str, Any],
     stop_check: Callable[[], bool],  # Function to check if stop is requested
@@ -109,6 +121,7 @@ def process_missing_movies(
     api_timeout = get_advanced_setting("api_timeout", 120)  # Use general.json value
     monitored_only = app_settings.get("monitored_only", True)
     skip_future_releases = app_settings.get("skip_future_releases", True)
+    respect_minimum_availability = app_settings.get("respect_minimum_availability", True)
     # skip_movie_refresh setting removed as it was a performance bottleneck
     hunt_missing_movies = app_settings.get("hunt_missing_movies", 0)
 
@@ -120,6 +133,7 @@ def process_missing_movies(
     radarr_logger.info(f"Hunt Missing Movies: {hunt_missing_movies}")
     radarr_logger.info(f"Monitored Only: {monitored_only}")
     radarr_logger.info(f"Skip Future Releases: {skip_future_releases}")
+    radarr_logger.info(f"Respect Minimum Availability: {respect_minimum_availability}")
     # Skip Movie Refresh setting has been removed
     availability_delay_days = 0
 
@@ -164,6 +178,17 @@ def process_missing_movies(
         return False
 
     radarr_logger.info(f"Found {len(missing_movies)} movies with missing files.")
+
+    # Honour each movie's own minimum-availability preference as evaluated by Radarr
+    if respect_minimum_availability:
+        original_count = len(missing_movies)
+        missing_movies = [movie for movie in missing_movies if movie_is_available_in_radarr(movie)]
+        skipped_count = original_count - len(missing_movies)
+        if skipped_count > 0:
+            radarr_logger.info(
+                f"Skipped {skipped_count} movies that Radarr reports as not yet available "
+                "(minimum availability not met)."
+            )
 
     # Filter out future releases if configured
     if skip_future_releases:
