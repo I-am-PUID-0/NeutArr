@@ -226,6 +226,11 @@ all apps and instances, so previously searched media becomes eligible again.
   reset before becoming eligible again. Also check the download queue limit,
   monitored status and release-date settings; a manual cycle reset does not
   clear processed IDs.
+- **Radarr skips an available movie:** Respect Minimum Availability uses Radarr's
+  per-movie availability status and is enabled by default. Skip Future Releases
+  separately checks the selected release dates and Radarr's availability delay.
+  When both options are enabled, the movie must pass both filters. Movies with
+  no selected release date are excluded by Skip Future Releases.
 - **Find missing or upgrade searches in History:** search for `missing` or
   `upgrade`, optionally selecting an app. Search is case-insensitive and applies
   before pagination.

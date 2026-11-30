@@ -382,7 +382,7 @@ const SettingsForms = {
                         <input type="checkbox" id="radarr_respect_minimum_availability" ${settings.respect_minimum_availability !== false ? 'checked' : ''}>
                         <span class="toggle-slider" style="position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background-color:#3d4353; border-radius:20px; transition:0.4s;"></span>
                     </label>
-                    <p class="setting-help">Do not search for movies until Radarr itself marks them available (uses each movie's Minimum Availability)</p>
+                    <p class="setting-help">Search only when Radarr marks a movie available under its Minimum Availability setting. If Skip Future Releases is also enabled, a selected release date must have passed too.</p>
                 </div>
             </div>
         `;
