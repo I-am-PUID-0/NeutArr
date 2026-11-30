@@ -74,6 +74,7 @@ def log_configuration(app_name: str):
         log.info(f"Hunt Missing Movies: {settings.get('hunt_missing_movies', 0)}")
         log.info(f"Hunt Upgrade Movies: {settings.get('hunt_upgrade_movies', 0)}")
         log.info(f"Skip Future Releases: {settings.get('skip_future_releases', True)}")
+        log.info(f"Respect Minimum Availability: {settings.get('respect_minimum_availability', True)}")
         log.info(f"Skip Movie Refresh: {settings.get('skip_movie_refresh', False)}")
     elif app_name.lower() == "lidarr":
         log.info(f"Mode: {settings.get('hunt_missing_mode', 'artist')}")
