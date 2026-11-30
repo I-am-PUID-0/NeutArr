@@ -260,6 +260,18 @@ def get_cutoff_unmet_items(api_url: str, api_key: str, api_timeout: int, monitor
         return None
 
 
+def _is_quality_upgrade_candidate(item: Dict[str, Any]) -> bool:
+    """Support nested Eros cutoff flags and the legacy top-level representation."""
+    movie_file = item.get("movieFile")
+    if not isinstance(movie_file, dict):
+        movie_file = {}
+
+    return bool(
+        item.get("hasFile", False)
+        and (item.get("qualityCutoffNotMet", False) or movie_file.get("qualityCutoffNotMet", False))
+    )
+
+
 def get_quality_upgrades(
     api_url: str, api_key: str, api_timeout: int, monitored_only: bool, search_mode: str = "movie"
 ) -> List[Dict[str, Any]]:
@@ -292,16 +304,10 @@ def get_quality_upgrades(
             items = []
             if isinstance(response, list):
                 # Filter for movies that have files but haven't met quality cutoff
-                items = [
-                    item for item in response if item.get("hasFile", False) and item.get("qualityCutoffNotMet", False)
-                ]
+                items = [item for item in response if _is_quality_upgrade_candidate(item)]
             elif isinstance(response, dict) and "records" in response:
                 # Fallback to old format if somehow it returns in this format
-                items = [
-                    item
-                    for item in response["records"]
-                    if item.get("hasFile", False) and item.get("qualityCutoffNotMet", False)
-                ]
+                items = [item for item in response["records"] if _is_quality_upgrade_candidate(item)]
 
         elif search_mode == "scene":
             # In scene mode, try to use scene-specific endpoints
