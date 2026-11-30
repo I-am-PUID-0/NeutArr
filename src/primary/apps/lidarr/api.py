@@ -458,11 +458,11 @@ def search_albums(api_url: str, api_key: str, api_timeout: int, album_ids: List[
 
 def search_artist(api_url: str, api_key: str, api_timeout: int, artist_id: int) -> Optional[Dict]:
     """Trigger a search for a specific artist in Lidarr."""
-    payload = {"name": "ArtistSearch", "artistIds": [artist_id]}
+    payload = {"name": "ArtistSearch", "artistId": artist_id}
     response = arr_request(api_url, api_key, api_timeout, "command", method="POST", data=payload)
 
-    if response and isinstance(response, dict) and "id" in response:
-        command_id = response.get("id")
+    command_id = response.get("id") if isinstance(response, dict) else None
+    if isinstance(command_id, int) and not isinstance(command_id, bool) and command_id > 0:
         lidarr_logger.info(f"Triggered Lidarr ArtistSearch for artist ID: {artist_id}. Command ID: {command_id}")
         return response  # Return the full command object
     else:
