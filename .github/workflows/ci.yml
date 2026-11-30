@@ -99,8 +99,8 @@ jobs:
       - name: Bandit — Python source scan
         run: bandit -r src/ main.py -ll
 
-      - name: Export main dependencies
-        run: poetry export --without-hashes --only main -f requirements.txt -o /tmp/neutarr-requirements.txt
+      - name: Export runtime and development dependencies
+        run: poetry export --without-hashes --with dev -f requirements.txt -o /tmp/neutarr-requirements.txt
 
       - name: pip-audit — dependency vulnerabilities
         run: pip-audit -r /tmp/neutarr-requirements.txt

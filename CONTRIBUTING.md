@@ -63,10 +63,16 @@ The following checks run automatically on every PR:
 |:------|:-----|
 | Conventional commit title | webiny/action-conventional-commits |
 | Lint | Ruff |
+| Unit tests | Python 3.12 unittest discovery |
+| Multiarch container build | Docker Buildx, without publishing |
 | Python security scan | Bandit |
-| Dependency vulnerabilities | pip-audit |
+| Runtime and development dependency vulnerabilities | pip-audit |
 
 All checks must pass before merging.
+
+CodeQL is managed through GitHub default setup. Check its configured language
+analyses when assessing coverage. The CI workflow also supports manual dispatch
+for validation; the separate Docker Image workflow publishes images.
 
 ## Dependabot
 

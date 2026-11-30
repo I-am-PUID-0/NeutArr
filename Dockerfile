@@ -44,7 +44,8 @@ COPY . /app/
 COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # Create non-root user and config directories
-RUN groupadd -r neutarr && useradd -r -g neutarr -u 1000 neutarr \
+RUN test ! -e /app/.git && test ! -e /app/.venv && test ! -e /app/config \
+    && groupadd -r neutarr && useradd -r -g neutarr -u 1000 neutarr \
     && mkdir -p /config/settings /config/stateful /config/user /config/logs \
     && chown -R neutarr:neutarr /config /app \
     && chmod +x /usr/local/bin/docker-entrypoint.sh
