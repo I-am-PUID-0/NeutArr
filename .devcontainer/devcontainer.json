@@ -1,6 +1,11 @@
 {
   "name": "NeutArr",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/devcontainers/features/node:2": {
+      "version": "22"
+    }
+  },
 
   // Mount workspace at /app to match the production Dockerfile layout
   "workspaceMount": "source=${localWorkspaceFolder},target=/app,type=bind,consistency=cached",

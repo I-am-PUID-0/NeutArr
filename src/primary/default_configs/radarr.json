@@ -10,6 +10,8 @@
   "hunt_missing_movies": 1,
   "hunt_upgrade_movies": 0,
   "sleep_duration": 900,
+  "missing_search_interval": null,
+  "upgrade_search_interval": null,
   "monitored_only": true,
   "skip_future_releases": true,
   "respect_minimum_availability": true,

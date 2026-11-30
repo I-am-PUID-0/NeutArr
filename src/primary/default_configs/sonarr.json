@@ -12,6 +12,8 @@
   "upgrade_mode": "episodes",
   "hunt_missing_mode": "episodes",
   "sleep_duration": 900,
+  "missing_search_interval": null,
+  "upgrade_search_interval": null,
   "monitored_only": true,
   "skip_future_episodes": true,
 

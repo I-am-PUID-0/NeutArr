@@ -16,6 +16,7 @@ import threading
 from typing import Any, Dict, List, Optional, Callable, Union, Tuple
 import datetime
 import traceback
+from copy import deepcopy
 
 # Set up logging first
 from src.primary.utils.logger import setup_main_logger, get_logger  # Import get_logger
@@ -25,6 +26,7 @@ logger = setup_main_logger()
 
 # Import necessary modules
 from src.primary import config, settings_manager
+from src.primary.search_cadence import SearchCadence
 
 from src.primary.state import check_state_reset, calculate_reset_time
 from src.primary.stats_manager import check_hourly_cap_exceeded, get_hourly_cap_status
@@ -52,6 +54,7 @@ def _set_cycle_status(
     next_cycle_at: Optional[float] = None,
     interval_seconds: Optional[int] = None,
     reason: Optional[str] = None,
+    operations: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> None:
     """Record the current lifecycle state for an app's background cycle."""
     status = {
@@ -61,6 +64,8 @@ def _set_cycle_status(
     }
     if reason:
         status["reason"] = reason
+    if operations is not None:
+        status["operations"] = deepcopy(operations)
 
     with cycle_status_lock:
         cycle_status[app_type] = status
@@ -90,12 +95,19 @@ def mark_cycle_reset_requested(app_type: str) -> None:
     with cycle_status_lock:
         current = cycle_status.get(app_type, {})
         interval_seconds = current.get("interval_seconds")
+        operations = deepcopy(current.get("operations"))
+
+    if operations:
+        for operation in operations.values():
+            if operation.get("state") != "disabled":
+                operation.update(state="reset_pending", next_cycle_at=None, reason="Manual reset requested")
 
     _set_cycle_status(
         app_type,
         "reset_pending",
         interval_seconds=interval_seconds,
         reason="Manual reset requested",
+        operations=operations,
     )
 
 
@@ -103,15 +115,109 @@ def get_cycle_status_snapshot() -> Dict[str, Any]:
     """Return a safe snapshot of all tracked background cycle deadlines."""
     now = time.time()
     with cycle_status_lock:
-        statuses = {app_type: dict(status) for app_type, status in cycle_status.items()}
+        statuses = deepcopy(cycle_status)
 
     for status in statuses.values():
         next_cycle_at = status.get("next_cycle_at")
         status["remaining_seconds"] = (
             max(0, int(next_cycle_at - now + 0.999)) if isinstance(next_cycle_at, (int, float)) else None
         )
+        for operation in status.get("operations", {}).values():
+            deadline = operation.get("next_cycle_at")
+            operation["remaining_seconds"] = (
+                max(0, int(deadline - now + 0.999)) if isinstance(deadline, (int, float)) else None
+            )
 
     return {"server_time": now, "cycles": statuses}
+
+
+def _search_settings_signature(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Only wake a sleeping search worker for scheduling or eligibility changes."""
+    keys = (
+        "sleep_duration",
+        "missing_search_interval",
+        "upgrade_search_interval",
+        "enabled",
+        "instances",
+        "hunt_missing_items",
+        "hunt_upgrade_items",
+        "hunt_missing_movies",
+        "hunt_upgrade_movies",
+        "api_url",
+        "api_key",
+    )
+    return {key: deepcopy(settings.get(key)) for key in keys}
+
+
+def _search_pause_reason(settings: Dict[str, Any]) -> Optional[str]:
+    if settings.get("enabled", True) is False:
+        return "Application disabled"
+    instances = settings.get("instances")
+    if (
+        isinstance(instances, list)
+        and instances
+        and not any(
+            isinstance(instance, dict)
+            and instance.get("enabled", False)
+            and instance.get("api_url")
+            and instance.get("api_key")
+            for instance in instances
+        )
+    ):
+        return "No enabled instances"
+    return None
+
+
+def _wait_for_search_cycle(
+    app_type: str,
+    cadence: SearchCadence,
+    settings: Optional[Dict[str, Any]],
+    seconds: float,
+    *,
+    state: str = "waiting",
+    reason: Optional[str] = None,
+    paused: bool = False,
+) -> None:
+    """Wait without probing Arr, while observing saved settings and manual reset."""
+    minimum_wait = 1.0 if paused or state == "retrying" else 0.0
+    deadline = time.monotonic() + max(minimum_wait, seconds)
+    signature = _search_settings_signature(settings) if settings else None
+    reset_file = os.path.join(os.environ.get("NEUTARR_CONFIG_DIR", "/config"), "reset", f"{app_type}.reset")
+    while not stop_event.is_set():
+        if os.path.exists(reset_file):
+            try:
+                os.remove(reset_file)
+                cadence.force_due(time.monotonic())
+                return
+            except OSError as error:
+                logger.warning("Unable to consume %s cycle reset: %s", app_type, error)
+
+        try:
+            latest = settings_manager.load_settings(app_type)
+            if latest and _search_settings_signature(latest) != signature:
+                return
+        except Exception:
+            logger.debug("Unable to refresh %s settings while waiting", app_type)
+
+        now = time.monotonic()
+        remaining = max(0.0, deadline - now)
+        wall_now = time.time()
+        operations = cadence.operation_status(now, wall_now, state="paused" if paused else state, reason=reason)
+        if state == "retrying" and not paused:
+            for operation in operations.values():
+                if operation["state"] != "disabled":
+                    operation["next_cycle_at"] = wall_now + remaining
+        _set_cycle_status(
+            app_type,
+            state,
+            next_cycle_at=wall_now + remaining,
+            interval_seconds=int(seconds),
+            reason=reason,
+            operations=operations,
+        )
+        if remaining <= 0:
+            return
+        stop_event.wait(min(1.0, remaining))
 
 
 def app_specific_loop(app_type: str) -> None:
@@ -133,6 +239,13 @@ def app_specific_loop(app_type: str) -> None:
     get_instances_func = None  # Default: No multi-instance function found
     hunt_missing_setting = ""
     hunt_upgrade_setting = ""
+    cadence = SearchCadence() if app_type in ("sonarr", "radarr") else None
+
+    def wait_for_cycle(seconds, *, settings=None, state="waiting", reason=None, paused=False):
+        if cadence is not None:
+            _wait_for_search_cycle(app_type, cadence, settings, seconds, state=state, reason=reason, paused=paused)
+        else:
+            _wait_with_cycle_status(app_type, seconds, state=state, reason=reason)
 
     try:
         # Import the main app module first to check for get_configured_instances
@@ -215,14 +328,15 @@ def app_specific_loop(app_type: str) -> None:
     app_logger = logging.getLogger(f"neutarr.{app_type}")
 
     while not stop_event.is_set():
+        due_lanes = {"missing", "upgrade", "maintenance"}
+        app_settings = None
         # --- Load Settings for this Cycle --- #
         try:
             # Load all settings for this app for the current cycle
             app_settings = settings_manager.load_settings(app_type)  # Corrected function name
             if not app_settings:  # Handle case where loading fails
                 app_logger.error("Failed to load settings. Skipping cycle.")
-                _wait_with_cycle_status(
-                    app_type,
+                wait_for_cycle(
                     60,
                     state="retrying",
                     reason="Settings unavailable",
@@ -232,25 +346,58 @@ def app_specific_loop(app_type: str) -> None:
             # Get global settings needed for cycle timing
             sleep_duration = max(0, int(app_settings.get("sleep_duration", 900)))
             api_timeout = app_settings.get("api_timeout", 120)  # Default to 120 seconds
+            if cadence is not None:
+                cadence.configure(
+                    {
+                        "missing": settings_manager.get_search_interval(app_type, "missing", app_settings),
+                        "upgrade": settings_manager.get_search_interval(app_type, "upgrade", app_settings),
+                        "maintenance": sleep_duration,
+                    },
+                    {
+                        "missing": int(app_settings.get(hunt_missing_setting, 0) or 0) > 0,
+                        "upgrade": int(app_settings.get(hunt_upgrade_setting, 0) or 0) > 0,
+                        "maintenance": True,
+                    },
+                    time.monotonic(),
+                    common_cycle=all(
+                        app_settings.get(key) is None for key in ("missing_search_interval", "upgrade_search_interval")
+                    ),
+                )
+                due_lanes = cadence.due(time.monotonic())
 
         except Exception as e:
             app_logger.error(f"Error loading settings for cycle: {e}", exc_info=True)
-            _wait_with_cycle_status(
-                app_type,
+            wait_for_cycle(
                 60,
+                settings=app_settings,
                 state="retrying",
                 reason="Settings could not be loaded",
             )
             continue
 
+        if cadence is not None:
+            pause_reason = _search_pause_reason(app_settings)
+            if pause_reason:
+                wait_for_cycle(sleep_duration, settings=app_settings, reason=pause_reason, paused=True)
+                continue
+            if not due_lanes:
+                wait_for_cycle(cadence.next_delay(time.monotonic()), settings=app_settings)
+                continue
+
         _set_cycle_status(
             app_type,
             "running",
             interval_seconds=sleep_duration,
+            operations=(
+                cadence.operation_status(time.monotonic(), time.time(), running_lanes=due_lanes)
+                if cadence is not None
+                else None
+            ),
         )
 
         # --- State Reset Check --- #
-        check_state_reset(app_type)
+        if "maintenance" in due_lanes:
+            check_state_reset(app_type)
 
         app_logger.info(f"=== Starting {app_type.upper()} cycle ===")
 
@@ -267,17 +414,18 @@ def app_specific_loop(app_type: str) -> None:
                 else:
                     # No instances found via get_configured_instances
                     app_logger.warning(f"No configured {app_type} instances found. Skipping cycle.")
-                    _wait_with_cycle_status(
-                        app_type,
+                    wait_for_cycle(
                         sleep_duration,
+                        settings=app_settings,
                         reason="No enabled instances",
+                        paused=True,
                     )
                     continue
             except Exception as e:
                 app_logger.error(f"Error calling get_configured_instances function: {e}", exc_info=True)
-                _wait_with_cycle_status(
-                    app_type,
+                wait_for_cycle(
                     60,
+                    settings=app_settings,
                     state="retrying",
                     reason="Instance configuration unavailable",
                 )
@@ -297,20 +445,22 @@ def app_specific_loop(app_type: str) -> None:
                 app_logger.warning(
                     f"No 'get_configured_instances' function found and no valid single instance config (URL/Key) for {app_type}. Skipping cycle."
                 )
-                _wait_with_cycle_status(
-                    app_type,
+                wait_for_cycle(
                     sleep_duration,
+                    settings=app_settings,
                     reason="No enabled instances",
+                    paused=True,
                 )
                 continue
 
         # If after all checks, instances_to_process is still empty
         if not instances_to_process:
             app_logger.warning(f"No valid {app_type} instances to process this cycle (unexpected state). Skipping.")
-            _wait_with_cycle_status(
-                app_type,
+            wait_for_cycle(
                 sleep_duration,
+                settings=app_settings,
                 reason="No valid instances",
+                paused=True,
             )
             continue
 
@@ -364,7 +514,7 @@ def app_specific_loop(app_type: str) -> None:
 
             # --- Stateful Reset Check --- #
             try:
-                if check_state_reset(app_type):
+                if "maintenance" in due_lanes and check_state_reset(app_type):
                     app_logger.info(f"Stateful processing history reset for {app_type} at the start of this cycle.")
             except Exception as e:
                 app_logger.error(f"Error checking state reset for {app_type}: {e}", exc_info=True)
@@ -423,8 +573,12 @@ def app_specific_loop(app_type: str) -> None:
                 app_logger.error(f"Error clamping hunt limits for {app_type}: {e}", exc_info=True)
 
             # --- Check if Hunt Modes are Enabled --- #
-            hunt_missing_enabled = int(combined_settings.get(hunt_missing_setting, 0) or 0) > 0
-            hunt_upgrade_enabled = int(combined_settings.get(hunt_upgrade_setting, 0) or 0) > 0
+            hunt_missing_enabled = (
+                "missing" in due_lanes and int(combined_settings.get(hunt_missing_setting, 0) or 0) > 0
+            )
+            hunt_upgrade_enabled = (
+                "upgrade" in due_lanes and int(combined_settings.get(hunt_upgrade_setting, 0) or 0) > 0
+            )
 
             # Define the stop check function
             stop_check_func = stop_event.is_set
@@ -467,6 +621,16 @@ def app_specific_loop(app_type: str) -> None:
                     app_logger.error(f"Error during missing processing for {instance_label}: {e}", exc_info=True)
 
             # --- Process Upgrades --- #
+            if cadence is not None and hunt_upgrade_enabled and process_upgrades:
+                try:
+                    remaining = max(0, int(get_hourly_cap_status(app_type).get("remaining", 0)))
+                    combined_settings[hunt_upgrade_setting] = min(
+                        int(combined_settings.get(hunt_upgrade_setting, 0) or 0), remaining
+                    )
+                    hunt_upgrade_enabled = combined_settings[hunt_upgrade_setting] > 0
+                except Exception as error:
+                    app_logger.warning(f"Unable to refresh upgrade search budget: {error}")
+                    hunt_upgrade_enabled = False
             if hunt_upgrade_enabled and process_upgrades:
                 try:
                     # Extract settings for direct function calls (only for Sonarr)
@@ -523,7 +687,12 @@ def app_specific_loop(app_type: str) -> None:
 
                 # Check if Swaparr is enabled
                 swaparr_settings = settings_manager.load_settings("swaparr")
-                if swaparr_settings and swaparr_settings.get("enabled", False) and process_stalled_downloads:
+                if (
+                    "maintenance" in due_lanes
+                    and swaparr_settings
+                    and swaparr_settings.get("enabled", False)
+                    and process_stalled_downloads
+                ):
                     app_logger.info(f"Running Swaparr on {instance_label}")
                     process_stalled_downloads(app_type, combined_settings, swaparr_settings)
                     app_logger.info(f"Completed Swaparr processing for {instance_label}")
@@ -531,13 +700,19 @@ def app_specific_loop(app_type: str) -> None:
                 app_logger.error(f"Error during Swaparr processing for {instance_label}: {e}", exc_info=True)
 
         # --- Cycle End & Sleep --- #
-        calculate_reset_time(app_type)  # Pass app_type here if needed by the function
+        if "maintenance" in due_lanes:
+            calculate_reset_time(app_type)
 
         # Log cycle completion
         if processed_any_items:
             app_logger.info(f"=== {app_type.upper()} cycle finished. Processed items across instances. ===")
         else:
             app_logger.info(f"=== {app_type.upper()} cycle finished. No items processed in any instance. ===")
+
+        if cadence is not None:
+            cadence.complete(due_lanes, time.monotonic())
+            wait_for_cycle(cadence.next_delay(time.monotonic()), settings=app_settings)
+            continue
 
         # Calculate sleep duration (use configured or default value)
         sleep_seconds = sleep_duration
@@ -603,7 +778,13 @@ def app_specific_loop(app_type: str) -> None:
             if elapsed > 0 and elapsed % 30 == 0:
                 app_logger.debug(f"Still sleeping, {sleep_seconds - elapsed} seconds remaining before next cycle...")
 
-    _set_cycle_status(app_type, "stopped")
+    _set_cycle_status(
+        app_type,
+        "stopped",
+        operations=(
+            cadence.operation_status(time.monotonic(), time.time(), state="stopped") if cadence is not None else None
+        ),
+    )
     app_logger.info(f"=== [{app_type.upper()}] Thread stopped ====")
 
 

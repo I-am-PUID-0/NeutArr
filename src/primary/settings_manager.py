@@ -41,6 +41,9 @@ KNOWN_DEFAULT_CONFIG_FILES = {
 }
 INSTANCE_APP_TYPES = frozenset({"sonarr", "radarr", "lidarr", "readarr", "whisparr", "eros"})
 RESERVED_INSTANCE_NAME = "default"
+SEARCH_INTERVAL_APP_TYPES = frozenset({"sonarr", "radarr"})
+SEARCH_INTERVAL_SETTINGS = {"missing": "missing_search_interval", "upgrade": "upgrade_search_interval"}
+MAX_SEARCH_INTERVAL_SECONDS = 2**53 - 1  # Match the settings UI's safe integer range.
 
 # Add a settings cache with timestamps to avoid excessive disk reads
 settings_cache = {}  # Format: {app_name: {'timestamp': timestamp, 'data': settings_dict}}
@@ -166,6 +169,54 @@ def validate_instance_names(app_name: str, settings: Dict[str, Any]) -> Optional
     return None
 
 
+def validate_search_intervals(app_name: str, settings: Dict[str, Any]) -> Optional[str]:
+    """Validate shared Sonarr/Radarr intervals without changing legacy sleep settings."""
+    if app_name not in SEARCH_INTERVAL_APP_TYPES:
+        return None
+
+    for key in SEARCH_INTERVAL_SETTINGS.values():
+        value = settings.get(key)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or not 60 <= value <= MAX_SEARCH_INTERVAL_SECONDS
+        ):
+            return (
+                f"{key} must be null to inherit sleep_duration, or a safe whole number of at least 60 seconds "
+                f"(maximum {MAX_SEARCH_INTERVAL_SECONDS} seconds)."
+            )
+
+    instances = settings.get("instances")
+    if isinstance(instances, list):
+        for instance in instances:
+            if not isinstance(instance, dict):
+                continue
+            for key in SEARCH_INTERVAL_SETTINGS.values():
+                if key in instance:
+                    return f"{key} applies to all {app_name} instances and cannot be set on an individual instance."
+
+    return None
+
+
+def get_search_interval(app_name: str, operation_type: str, settings: Optional[Dict[str, Any]] = None) -> int:
+    """Resolve an operation interval, inheriting the app's existing sleep duration."""
+    if operation_type not in SEARCH_INTERVAL_SETTINGS:
+        raise ValueError(f"Unknown search operation: {operation_type}")
+
+    app_settings = load_settings(app_name) if settings is None else settings
+    legacy_interval = app_settings.get("sleep_duration", 900)
+    if app_name not in SEARCH_INTERVAL_APP_TYPES:
+        return legacy_interval
+
+    key = SEARCH_INTERVAL_SETTINGS[operation_type]
+    value = app_settings.get(key)
+    if value is None:
+        return legacy_interval
+    if isinstance(value, int) and not isinstance(value, bool) and 60 <= value <= MAX_SEARCH_INTERVAL_SECONDS:
+        return value
+
+    settings_logger.warning(f"Invalid {key} in existing {app_name} settings; using sleep_duration")
+    return legacy_interval
+
+
 def clear_cache(app_name=None):
     """Clear the settings cache for a specific app or all apps."""
     global settings_cache
@@ -236,13 +287,14 @@ def _ensure_config_exists(app_name: str) -> None:
                 settings_logger.error(f"Error creating empty settings file for {app_name}: {e}")
 
 
-def load_settings(app_type, use_cache=True):
+def load_settings(app_type, use_cache=True, persist_defaults=True):
     """
     Load settings for a specific app type
 
     Args:
         app_type: The app type to load settings for
         use_cache: Whether to use the cached settings if available and recent
+        persist_defaults: Whether to save default migration or JSON recovery while loading
 
     Returns:
         Dict containing the app settings
@@ -264,8 +316,10 @@ def load_settings(app_type, use_cache=True):
             settings_logger.debug(f"Cache expired for {app_type} (age: {cache_age:.1f}s)")
 
     # No valid cache entry, load from disk
-    _ensure_config_exists(app_type)
     settings_file = get_settings_file_path(app_type)
+    if not persist_defaults and not settings_file.exists():
+        return load_default_app_settings(app_type)
+    _ensure_config_exists(app_type)
     try:
         with open(settings_file, "r") as f:
             # Load existing settings
@@ -285,7 +339,7 @@ def load_settings(app_type, use_cache=True):
                 updated = True
 
             # If keys were added, save the updated file
-            if updated:
+            if updated and persist_defaults:
                 settings_logger.info(f"Added missing default keys to {app_type}.json")
                 save_settings(app_type, current_settings)  # Use save_settings to handle writing
 
@@ -298,7 +352,8 @@ def load_settings(app_type, use_cache=True):
         settings_logger.error(f"Error decoding JSON from {settings_file}. Restoring from default.")
         # Attempt to restore from default
         default_settings = load_default_app_settings(app_type)
-        save_settings(app_type, default_settings)  # Save the restored defaults
+        if persist_defaults:
+            save_settings(app_type, default_settings)  # Save the restored defaults
 
         # Update cache with defaults
         settings_cache[app_type] = {"timestamp": time.time(), "data": default_settings}
@@ -319,9 +374,11 @@ def save_settings(app_name: str, settings_data: Dict[str, Any]) -> bool:
         settings_logger.error(f"Refused to save non-object settings for {app_name}")
         return False
 
-    validation_error = validate_instance_names(app_name, settings_data)
+    validation_error = validate_instance_names(app_name, settings_data) or validate_search_intervals(
+        app_name, settings_data
+    )
     if validation_error:
-        settings_logger.warning(f"Refused invalid instance name configuration for {app_name}")
+        settings_logger.warning(f"Refused invalid settings for {app_name}: {validation_error}")
         return False
 
     settings_file = get_settings_file_path(app_name)
@@ -352,16 +409,18 @@ def update_settings(app_name: str, update_callback: Callable[[Dict[str, Any]], N
     settings_file = get_settings_file_path(app_name)
     try:
         with _settings_write_lock:
-            current_settings = load_settings(app_name, use_cache=False)
+            current_settings = load_settings(app_name, use_cache=False, persist_defaults=False)
             if not isinstance(current_settings, dict):
                 settings_logger.error(f"Refused to update non-object settings for {app_name}")
                 return False
 
             updated_settings = deepcopy(current_settings)
             update_callback(updated_settings)
-            validation_error = validate_instance_names(app_name, updated_settings)
+            validation_error = validate_instance_names(app_name, updated_settings) or validate_search_intervals(
+                app_name, updated_settings
+            )
             if validation_error:
-                settings_logger.warning(f"Refused invalid instance name update for {app_name}")
+                settings_logger.warning(f"Refused invalid settings update for {app_name}: {validation_error}")
                 return False
             _atomic_write_json(settings_file, updated_settings)
             settings_logger.info(f"Settings updated successfully for {app_name} at {settings_file}")

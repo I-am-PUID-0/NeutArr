@@ -1513,19 +1513,26 @@ let neutarrUI = {
             return;
         }
         
-        // Clear the unsaved changes flag BEFORE sending the request
-        // This prevents the "unsaved changes" dialog from appearing
-        this.settingsChanged = false;
-        this.updateSaveResetButtonState(false);
-        
         // Use getFormSettings for all apps, as it handles different structures
-        let settings = this.getFormSettings(app);
+        let settings;
+        try {
+            settings = this.getFormSettings(app, true);
+        } catch (error) {
+            this.settingsChanged = true;
+            this.updateSaveResetButtonState(true);
+            this.showNotification(error.message, 'error');
+            return;
+        }
 
         if (!settings) {
             console.error(`[neutarrUI] Failed to collect settings for app: ${app}`);
             this.showNotification('Error collecting settings from form.', 'error');
             return;
         }
+
+        // Keep the form dirty when validation fails, and clear it before sending a valid request.
+        this.settingsChanged = false;
+        this.updateSaveResetButtonState(false);
 
         console.log(`[neutarrUI] Collected settings for ${app}:`, settings);
         
@@ -1664,7 +1671,7 @@ let neutarrUI = {
     },
     
     // Get settings from the form, updated to handle instances consistently
-    getFormSettings: function(app) {
+    getFormSettings: function(app, reportValidation = false) {
         const settings = {};
         const form = document.getElementById(`${app}Settings`);
         if (!form) {
@@ -1820,8 +1827,14 @@ let neutarrUI = {
             if (input.type === 'checkbox') {
                 settings[key] = input.checked;
             } else if (input.type === 'number') {
-                // Handle potential empty string for numbers, store as null or default?
-                settings[key] = input.value === '' ? null : parseInt(input.value, 10);
+                if ((app === 'sonarr' || app === 'radarr') &&
+                    (key === 'missing_search_interval' || key === 'upgrade_search_interval')) {
+                    settings[key] = SettingsForms.readSearchInterval(
+                        input, key === 'missing_search_interval' ? 'Missing' : 'Upgrade', reportValidation
+                    );
+                } else {
+                    settings[key] = input.value === '' ? null : parseInt(input.value, 10);
+                }
             } else {
                 settings[key] = input.value.trim();
             }
@@ -1860,7 +1873,13 @@ let neutarrUI = {
         if (!container) return;
         
         // Get current settings
-        const currentSettings = this.getFormSettings(appName);
+        let currentSettings;
+        try {
+            currentSettings = this.getFormSettings(appName, true);
+        } catch (error) {
+            this.showNotification(error.message, 'error');
+            return;
+        }
 
         if (!currentSettings.instances) {
             currentSettings.instances = [];
@@ -1895,7 +1914,13 @@ let neutarrUI = {
         if (!container) return;
         
         // Get current settings
-        const currentSettings = this.getFormSettings(appName);
+        let currentSettings;
+        try {
+            currentSettings = this.getFormSettings(appName, true);
+        } catch (error) {
+            this.showNotification(error.message, 'error');
+            return;
+        }
         
         // Remove the instance
         if (currentSettings.instances && instanceId >= 0 && instanceId < currentSettings.instances.length) {
@@ -2395,15 +2420,32 @@ let neutarrUI = {
 
         document.querySelectorAll('[data-cycle-countdown]').forEach(element => {
             const app = element.dataset.cycleCountdown;
-            const status = this.cycleStatuses[app];
+            if ((app === 'sonarr' || app === 'radarr') && !element.dataset.cycleOperation) {
+                element.dataset.cycleOperation = 'missing';
+                const upgrade = element.cloneNode(true);
+                upgrade.dataset.cycleOperation = 'upgrade';
+                const group = document.createElement('div');
+                group.className = 'operation-countdowns';
+                element.replaceWith(group);
+                group.append(element, upgrade);
+            }
+        });
+
+        document.querySelectorAll('[data-cycle-countdown]').forEach(element => {
+            const app = element.dataset.cycleCountdown;
+            const operation = element.dataset.cycleOperation;
+            const appStatus = this.cycleStatuses[app];
+            const status = operation ? appStatus?.operations?.[operation] : appStatus;
+            const operationLabel = operation === 'missing' ? 'Missing' : 'Upgrades';
             const label = element.querySelector('.cycle-countdown-label');
             const value = element.querySelector('[data-cycle-countdown-value]');
 
             if (!label || !value) return;
+            element.title = this.cycleStatusAvailable && typeof status?.reason === 'string' ? status.reason : '';
 
             if (!this.cycleStatusAvailable || !status) {
                 element.dataset.state = 'unavailable';
-                label.textContent = 'Next cycle';
+                label.textContent = operation ? operationLabel : 'Next cycle';
                 value.textContent = 'Unavailable';
                 return;
             }
@@ -2412,7 +2454,9 @@ let neutarrUI = {
             if ((status.state === 'waiting' || status.state === 'retrying')
                 && typeof status.next_cycle_at === 'number') {
                 const remaining = Math.max(0, status.next_cycle_at - serverNow);
-                label.textContent = status.state === 'retrying' ? 'Next retry' : 'Next cycle';
+                label.textContent = operation
+                    ? `${operationLabel}${status.state === 'retrying' ? ' retry' : ' in'}`
+                    : status.state === 'retrying' ? 'Next retry' : 'Next cycle';
                 value.textContent = remaining > 0 ? this.formatCycleCountdown(remaining) : 'Starting…';
                 return;
             }
@@ -2423,9 +2467,11 @@ let neutarrUI = {
                 reset_pending: ['Cycle', 'Reset requested'],
                 error: ['Cycle', 'Unavailable'],
                 stopped: ['Cycle', 'Stopped'],
+                paused: ['Cycle', 'Paused'],
+                disabled: ['Cycle', 'Disabled'],
             };
             const copy = stateCopy[status.state] || ['Next cycle', 'Unavailable'];
-            label.textContent = copy[0];
+            label.textContent = operation ? operationLabel : copy[0];
             value.textContent = copy[1];
         });
     },
@@ -3235,7 +3281,12 @@ let neutarrUI = {
         const form = document.getElementById(`${app}Settings`);
         if (!form) return false;
         
-        const currentSettings = this.getFormSettings(app);
+        let currentSettings;
+        try {
+            currentSettings = this.getFormSettings(app);
+        } catch {
+            return true;
+        }
         if (!currentSettings) return false;
         
         // Deep comparison of current settings with original settings

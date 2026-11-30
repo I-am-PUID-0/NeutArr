@@ -146,9 +146,15 @@ const appsModule = {
             });
         }
         
-        // Save button
-        if (this.elements.saveAppsButton) {
-            this.elements.saveAppsButton.addEventListener('click', (event) => this.saveApps(event));
+        // Delegate once so repeated setup and replacement buttons keep one save handler.
+        if (!this._saveAppsClickHandler) {
+            this._saveAppsClickHandler = event => {
+                const saveButton = event.target?.closest?.('#saveAppsButton');
+                if (!saveButton) return;
+                this.elements.saveAppsButton = saveButton;
+                this.saveApps(event);
+            };
+            document.addEventListener('click', this._saveAppsClickHandler);
         }
     },
     
@@ -525,6 +531,9 @@ const appsModule = {
             appType !== 'swaparr' &&
             !SettingsForms.validateInstanceNames(appPanel)
         ) {
+            window._appsCurrentlySaving = false;
+            this.settingsChanged = true;
+            if (this.elements.saveAppsButton) this.elements.saveAppsButton.disabled = false;
             if (typeof neutarrUI !== 'undefined' && typeof neutarrUI.showNotification === 'function') {
                 neutarrUI.showNotification(
                     'Choose a descriptive instance name before configuring or enabling the placeholder.',
@@ -553,6 +562,9 @@ const appsModule = {
             console.log(`Collected settings for ${appType}:`, settings);
         } catch (error) {
             console.error(`Error collecting settings for ${appType}:`, error);
+            window._appsCurrentlySaving = false;
+            this.settingsChanged = true;
+            if (this.elements.saveAppsButton) this.elements.saveAppsButton.disabled = false;
             if (typeof neutarrUI !== 'undefined' && typeof neutarrUI.showNotification === 'function') {
                 neutarrUI.showNotification(`Error collecting settings: ${error.message}`, 'error');
             } else {
@@ -712,13 +724,4 @@ const appsModule = {
 // Initialize when document is ready
 document.addEventListener('DOMContentLoaded', () => {
     appsModule.init();
-    
-    // Add a direct event listener to the save button for maximum reliability
-    const saveButton = document.getElementById('saveAppsButton');
-    if (saveButton) {
-        saveButton.addEventListener('click', function(event) {
-            console.log('Save button clicked directly');
-            appsModule.saveApps(event);
-        });
-    }
 });

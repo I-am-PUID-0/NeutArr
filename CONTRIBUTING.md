@@ -44,7 +44,11 @@ make pre-commit-install
 make security
 ```
 
-NeutArr does not use a Node/pnpm frontend build. The UI is Flask templates and static assets, so Python tooling is the source of truth for local checks.
+NeutArr uses Flask templates and static assets without a frontend build. The
+Python test suite also executes JavaScript form/countdown regressions with Node
+18 or later. The devcontainer includes Node 22; CI verifies that Node is present
+before running test discovery. Outside those environments, the JavaScript tests
+are skipped when Node is unavailable.
 
 The devcontainer uses a repo-local `.venv`. Keep Poetry virtualenvs enabled; disabling them can make dependency updates try to modify root-owned system packages in the base image.
 

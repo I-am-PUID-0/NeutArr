@@ -508,6 +508,8 @@ def handle_app_settings(app_name):
             return jsonify({"success": False, "error": "Settings must be a JSON object"}), 400
 
         validation_error = settings_manager.validate_instance_names(app_name, data)
+        if not validation_error:
+            validation_error = settings_manager.validate_search_intervals(app_name, data)
         if validation_error:
             return jsonify({"success": False, "error": validation_error}), 400
 

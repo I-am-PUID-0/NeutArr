@@ -61,6 +61,13 @@ def log_configuration(app_name: str):
     log.info(f"Debug Mode: {settings.get('debug_mode', False)}")
     log.info(f"Hunt Mode: {determine_hunt_mode(app_name)}")
     log.info(f"Sleep Duration: {settings.get('sleep_duration', 900)} seconds")
+    if app_name in settings_manager.SEARCH_INTERVAL_APP_TYPES:
+        log.info(
+            f"Missing Search Interval: {settings_manager.get_search_interval(app_name, 'missing', settings)} seconds"
+        )
+        log.info(
+            f"Upgrade Search Interval: {settings_manager.get_search_interval(app_name, 'upgrade', settings)} seconds"
+        )
     log.info(f"State Reset Interval: {state_reset_interval} hours")
     log.info(f"Monitored Only: {settings.get('monitored_only', True)}")
     log.info(f"Maximum Download Queue Size: {settings.get('minimum_download_queue_size', -1)}")

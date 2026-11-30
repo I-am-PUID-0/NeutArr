@@ -1007,6 +1007,19 @@ button:focus-visible,
     font-size: 0.72rem;
 }
 
+.operation-countdowns {
+    grid-area: countdown;
+    display: grid;
+    gap: 8px;
+    margin: 0 0 14px;
+    min-width: 0;
+}
+
+.operation-countdowns .cycle-countdown {
+    grid-area: auto;
+    margin: 0;
+}
+
 .cycle-countdown {
     grid-area: countdown;
     display: flex;
@@ -2505,7 +2518,8 @@ body #appsSection .app-apps-panel {
         margin: 0 !important;
     }
 
-    .cycle-countdown {
+    .cycle-countdown,
+    .operation-countdowns {
         margin: 0;
     }
 

@@ -122,6 +122,27 @@ After signing in:
 Start with conservative item limits and increase them after observing how your
 indexers and download clients respond.
 
+### Separate Missing and Upgrade Intervals
+
+Sonarr and Radarr have optional **Missing Search Interval** and **Upgrade Search
+Interval** fields, in seconds. For example, keep missing searches at 900 seconds
+and set upgrades to 21600 seconds to attempt upgrades every six hours.
+
+Leave either field blank to inherit **Sleep Duration**. Existing settings retain
+their shared cycle until an override is configured; clearing both overrides
+returns both searches to that shared cycle. Intervals apply to all enabled
+instances of the selected app. Set an operation's item limit to zero to disable
+it; an interval override does not enable a disabled search.
+
+Each interval starts after its attempted round finishes. Empty libraries, API
+errors, queue limits and hourly caps do not cause rapid retries or replay missed
+rounds. Missing and upgrade searches share the existing hourly budget and run
+serially. **Sleep Duration** continues to control Swaparr checks. The dashboard
+shows separate Missing and Upgrades countdowns, or their paused/disabled states.
+
+These fields control frequency. The Scheduling page still controls whole apps;
+upgrade-only clock-time windows are not part of these interval settings.
+
 ## Authentication
 
 The setup wizard offers three modes:
