@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.12.0](https://github.com/I-am-PUID-0/NeutArr/compare/1.11.1...1.12.0) (2026-11-30)
+
+
+### ✨ Features
+
+* **radarr:** respect each movie's minimum availability when hunting missing movies ([#99](https://github.com/I-am-PUID-0/NeutArr/issues/99)) ([15044bc](https://github.com/I-am-PUID-0/NeutArr/commit/15044bc3152be7755084465b2915612fad4df73e))
+* **search:** schedule Sonarr and Radarr hunts independently ([b39437d](https://github.com/I-am-PUID-0/NeutArr/commit/b39437d8742f343ecaf1f48e5c9577ce170a1fd4)), closes [#90](https://github.com/I-am-PUID-0/NeutArr/issues/90)
+
+
+### 🐛 Bug Fixes
+
+* **deps-dev:** refresh Python tooling security updates ([#103](https://github.com/I-am-PUID-0/NeutArr/issues/103)) ([88973c0](https://github.com/I-am-PUID-0/NeutArr/commit/88973c0a0e8678e53d2a6f1b8f7d32f64fbe38cb))
+* **eros:** read cutoff status from movie files ([e87b762](https://github.com/I-am-PUID-0/NeutArr/commit/e87b762474744198aa0a32d017e29e25c9773840)), closes [#101](https://github.com/I-am-PUID-0/NeutArr/issues/101)
+* **history:** search missing and upgrade operation types ([142e0a6](https://github.com/I-am-PUID-0/NeutArr/commit/142e0a632c5e1ee0c271ed7a3bd05e95a46ec2e8)), closes [#93](https://github.com/I-am-PUID-0/NeutArr/issues/93)
+* **lidarr:** send valid artist search commands and preserve retries ([a9bd595](https://github.com/I-am-PUID-0/NeutArr/commit/a9bd595cacea787f6bb6df331566a9c2f056bdd1)), closes [#102](https://github.com/I-am-PUID-0/NeutArr/issues/102)
+* **radarr:** make availability defaults and filter behavior explicit ([c6d6302](https://github.com/I-am-PUID-0/NeutArr/commit/c6d63028b1ee7b1678b9f72e9f477b5986e3f14a))
+* **security:** audit tooling and exclude local state from images ([a084e87](https://github.com/I-am-PUID-0/NeutArr/commit/a084e87a249c4440f03c8f44401506ac0cb478e6))
+* **security:** refresh runtime dependencies and build validation ([4cfc690](https://github.com/I-am-PUID-0/NeutArr/commit/4cfc69068916190a113453b1afdeb74f39f1545c))
+
+
+### 🛠️ Build System
+
+* **deps-dev:** Bump pre-commit from 4.6.1 to 4.6.2 ([#95](https://github.com/I-am-PUID-0/NeutArr/issues/95)) ([bc404a0](https://github.com/I-am-PUID-0/NeutArr/commit/bc404a0b376f933c0bd989a1acf1609154ca9d45))
+* **deps-dev:** Bump ruff from 0.16.0 to 0.16.5 ([#98](https://github.com/I-am-PUID-0/NeutArr/issues/98)) ([5c3866a](https://github.com/I-am-PUID-0/NeutArr/commit/5c3866abd51e2ecd026b0ba35c368ee9b5cc7c0f))
+* **deps:** Bump docker/login-action from 4.5.2 to 4.6.0 ([#91](https://github.com/I-am-PUID-0/NeutArr/issues/91)) ([9766a6e](https://github.com/I-am-PUID-0/NeutArr/commit/9766a6e56a77e3fcc791d7a45695948223b29f00))
+* **deps:** Bump docker/setup-buildx-action from 4.2.0 to 4.3.0 ([#96](https://github.com/I-am-PUID-0/NeutArr/issues/96)) ([1ae3c57](https://github.com/I-am-PUID-0/NeutArr/commit/1ae3c578656d6fdd2adb0f9fb570f174b9a1e71a))
+
 ## [1.11.1](https://github.com/I-am-PUID-0/NeutArr/compare/1.11.0...1.11.1) (2026-07-29)
 
 
