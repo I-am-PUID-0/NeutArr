@@ -337,6 +337,7 @@ def get_history(app_type, search_query=None, page=1, page_size=20):
             if search_query in str(entry.get("processed_info", "")).lower()
             or search_query in str(entry.get("instance_name", "")).lower()
             or search_query in str(entry.get("id", "")).lower()
+            or search_query in str(entry.get("operation_type", "")).lower()
         ]
 
     # Calculate pagination
