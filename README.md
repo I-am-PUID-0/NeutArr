@@ -204,6 +204,13 @@ The generated first-run setup token is intentionally visible in startup logs
 until account creation consumes it. Treat log access as administrative access
 while initial setup is incomplete.
 
+Older builds could mark Lidarr artists and albums as processed even when an
+artist search failed. The fix preserves retry state when Lidarr rejects a new
+command; existing processed IDs remain until the configured **State Reset
+(Hours)** expires. To retry sooner, back up `/config` before using **Settings →
+Stateful Management → Emergency Reset**. That reset clears processed IDs for
+all apps and instances, so previously searched media becomes eligible again.
+
 ## Troubleshooting
 
 - **The UI does not open:** check `docker compose ps` and
@@ -214,6 +221,14 @@ while initial setup is incomplete.
   and inspect the startup logs.
 - **The UI works but nothing is searched:** review the instance's item limits,
   sleep interval, schedule, and NeutArr logs.
+- **A missing item is not searched again:** a history entry records a search,
+  not a successful download. Previously processed items wait for the stateful
+  reset before becoming eligible again. Also check the download queue limit,
+  monitored status and release-date settings; a manual cycle reset does not
+  clear processed IDs.
+- **Find missing or upgrade searches in History:** search for `missing` or
+  `upgrade`, optionally selecting an app. Search is case-insensitive and applies
+  before pagination.
 - **Login fails behind a proxy:** confirm the proxy source is covered by
   `TRUSTED_PROXIES` and that it replaces the configured identity header.
 

@@ -258,24 +258,24 @@ def process_missing_albums(
                     if artist_info and isinstance(artist_info, dict):
                         artist_name = artist_info.get("artistName", artist_name)
 
-                # Mark the artist as processed right away - BEFORE triggering the search
+                command_result = lidarr_api.search_artist(api_url, api_key, api_timeout, artist_id)
+                if not command_result:
+                    lidarr_logger.warning(f"Failed to trigger artist search for ID {artist_id} on {instance_name}.")
+                    continue
+
+                command_id = command_result["id"]
+                lidarr_logger.info(f"Lidarr accepted ArtistSearch for artist ID: {artist_id}, Command ID: {command_id}")
+
+                # Record the artist and its albums only after Lidarr accepts the command.
                 success = add_processed_id("lidarr", instance_name, str(artist_id))
                 lidarr_logger.debug(
                     f"Added artist ID {artist_id} to processed list for {instance_name}, success: {success}"
                 )
 
-                # Trigger the search AFTER marking as processed
-                command_result = lidarr_api.search_artist(api_url, api_key, api_timeout, artist_id)
-                command_id = command_result.get("id", "unknown") if command_result else "failed"
-                lidarr_logger.info(
-                    f"Triggered Lidarr ArtistSearch for artist ID: {artist_id}, Command ID: {command_id}"
-                )
-
                 # Increment stats for UI tracking
-                if command_result:
-                    increment_stat("lidarr", "hunted")
-                    processed_count += 1  # Count successful searches
-                    processed_artists_or_albums.add(artist_id)
+                increment_stat("lidarr", "hunted")
+                processed_count += 1  # Count accepted search commands
+                processed_artists_or_albums.add(artist_id)
 
                 # Also mark all albums from this artist as processed
                 if artist_id in items_by_artist:

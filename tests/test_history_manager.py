@@ -278,6 +278,39 @@ class HistoryManagerTests(unittest.TestCase):
         self.assertEqual(search_result["total_entries"], 1)
         self.assertEqual(search_result["entries"][0]["id"], 2)
 
+    def test_operation_search_composes_with_app_filter_and_pagination(self):
+        for app_type, media_id, operation in (
+            ("radarr", 1, "missing"),
+            ("radarr", 2, "upgrade"),
+            ("sonarr", 3, "missing"),
+        ):
+            history_manager.add_history_entry(
+                app_type,
+                {
+                    "name": f"Example {media_id}",
+                    "instance_name": "Primary",
+                    "id": media_id,
+                    "operation_type": operation,
+                },
+            )
+
+        for app_type, query, expected_ids in (
+            ("radarr", "MISSING", {1}),
+            ("radarr", "Upgrade", {2}),
+            ("sonarr", "missing", {3}),
+            ("all", "missing", {1, 3}),
+        ):
+            with self.subTest(app_type=app_type, query=query):
+                result = history_manager.get_history(app_type, search_query=query)
+                self.assertEqual({entry["id"] for entry in result["entries"]}, expected_ids)
+                self.assertEqual(result["total_entries"], len(expected_ids))
+
+        result = history_manager.get_history("all", search_query="missing", page=2, page_size=1)
+        self.assertEqual(result["total_entries"], 2)
+        self.assertEqual(result["total_pages"], 2)
+        self.assertEqual(result["current_page"], 2)
+        self.assertEqual(len(result["entries"]), 1)
+
     def test_untrusted_app_type_cannot_select_a_history_directory(self):
         outside_directory = Path(self.temp_directory.name) / "outside"
 
